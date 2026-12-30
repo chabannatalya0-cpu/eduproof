@@ -1,0 +1,25 @@
+// Run: node test-logic.cjs (no dependencies). Headless logic checks, not a browser UI test.
+const vm=require('node:vm'), fs=require('node:fs'), assert=require('node:assert/strict'), crypto=require('node:crypto').webcrypto;
+const storage=()=>{let m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)}};
+const root={innerHTML:''}; const ctx={console,crypto,URLSearchParams,localStorage:storage(),sessionStorage:storage(),location:{search:'',href:'http://localhost/index.html'},document:{querySelector:s=>s==='#root'?root:null,addEventListener:()=>{}},setTimeout,clearTimeout,alert:()=>{},confirm:()=>true};
+vm.createContext(ctx);let js=fs.readFileSync(require('path').join(__dirname,'index.html'),'utf8').match(/<script>([\s\S]*)<\/script>/)[1];vm.runInContext(js,ctx);let run=s=>vm.runInContext(s,ctx);
+assert.match(root.innerHTML,/Від відповіді/);assert.match(root.innerHTML,/Фізичні властивості речовин/);
+assert.equal(run('validQuiz(data.quizzes[0]).questions.length'),5);
+assert.equal(run('publicQuiz(data.quizzes[0]).questions.every(q=>!("correct" in q))'),true);
+assert.equal(run('maxAuto(data.quizzes[0])'),4);assert.equal(run('maxProof(data.quizzes[0])'),6);
+assert.equal(run(`autoScore(data.quizzes[0],[{value:[1]},{value:[0,2,3]},{value:[0]},{value:' ПЛАВЛЕННЯ '},{value:null}])`),4);
+assert.equal(run(`autoScore(data.quizzes[0],[{value:[0]},{value:[0,2]},{value:[1]},{value:'випаровування'},{value:null}])`),0);
+assert.equal(run('isComplete(data.quizzes[0].questions[0],{...blankAnswer(),value:[1]})'),false);
+assert.equal(run('isComplete(data.quizzes[0].questions[0],{...blankAnswer(),value:[1],text:"ρ=m/V"})'),true);
+assert.throws(()=>run('validQuiz({...data.quizzes[0], code:"abc"})'));
+run(`let answers=data.quizzes[0].questions.map((q,i)=>({...blankAnswer(),value:[[1],[0,2,3],[0],'плавлення',null][i],text:'Доказ'}));validateAnswers(data.quizzes[0],answers);`);
+assert.throws(()=>run('validateAnswers(data.quizzes[0],answers.map((a,i)=>i===0?{...a,value:[100]}:a))'));
+assert.throws(()=>run('validateAnswers(data.quizzes[0],answers.map((a,i)=>i===0?{...a,text:"",strokes:[]}:a))'));
+assert.throws(()=>run('validateAnswers(data.quizzes[0],answers.map((a,i)=>i===0?{...a,photo:"javascript:alert(1)"}:a))'));
+run(`let checked={id:uid(),quiz_id:data.quizzes[0].id,student:'7A-014',quiz:data.quizzes[0],answers,auto_score:4,manual:[1,1,1,1,2],comments:[],reviewed:true,created_at:new Date().toISOString()};data.submissions.push(checked)`);
+assert.equal(run('submissionTotal(checked)'),10);
+assert.match(run('portfolio()'),/7A-014/);assert.match(run('portfolio()'),/1 перевірено/);
+assert.match(run('results()'),/10 \/ 10/);run('reviewId=checked.id');assert.match(run('review()'),/Рукописний запис/);
+run('edit=newQuiz();editIndex=0');assert.match(run('builder()'),/Конструктор тесту/);
+run("active={quiz:publicQuiz(data.quizzes[0]),mode:'student',index:0,started:Date.now(),submissionId:uid()};draft={student:'7A-014',answers}");assert.match(run('learner()'),/Моя цифрова чернетка/);assert.match(run('learner()'),/2,7 г\/см³/);
+console.log('PASS: demo rendering, quiz validation, key stripping, scoring, required proof, invalid answer/photo rejection, review/portfolio rendering, builder and learner markup.');
